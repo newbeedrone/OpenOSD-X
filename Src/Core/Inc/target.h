@@ -17,7 +17,7 @@
 #define VTX_TABLE_NEW_POWER_COUNT   4    /* Number of VTX power levels */
 #define SA_NUM_POWER_LEVELS         VTX_TABLE_NEW_POWER_COUNT
 #define CAL_DBM_SIZE 4
-#define VREF_MAX_MV  2800           /* Maximum DAC reference voltage in mV */
+#define VREF_MAX_MV  3100           /* Maximum DAC reference voltage in mV */
 
 /* Board VDDA/VREF+: shared by all ADC and DAC voltage conversions. */
 #define ANALOG_REFERENCE_MV        3600U

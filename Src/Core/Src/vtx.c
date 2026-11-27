@@ -55,9 +55,10 @@ int32_t vpd_error;
 uint16_t vpd_save_count = 0;
 uint16_t vtx_freq = 0;
 uint32_t next_state_timer = 0;
-uint32_t temperature = 0;
+int32_t temperature = 0;
 VTX_STATE vtx_state = VTX_STATE_INIT;
 static uint8_t dac_power_index = VPD_INDEX_25MW;
+static bool vtx_has_started;
 
 static uint16_t interpolateCalibration(uint16_t freq, uint16_t left, uint16_t right,
                                       uint8_t column)
@@ -129,9 +130,17 @@ static dac_voltage_range_t dacVoltageLimits(void)
     };
 }
 
+static bool isThermallyDerated(void)
+{
+    return target_vpd < target_vpd_normal;
+}
+
 static void writeAutomaticVref(void)
 {
     dac_voltage_range_t range = dacVoltageLimits();
+    if (isThermallyDerated()) {
+        range.min_mv = 0;
+    }
     vref = (vref < range.min_mv) ? range.min_mv : vref;
     vref = (vref > range.max_mv) ? range.max_mv : vref;
     uint32_t code = ((uint32_t)vref * 4095U + ANALOG_REFERENCE_MV / 2U) / ANALOG_REFERENCE_MV;
@@ -155,6 +164,7 @@ void initVtx(void)
     target_vpd_normal = 0;
     vtx_freq = 0;
     dac_power_index = VPD_INDEX_25MW;
+    vtx_has_started = false;
     vpdt = &vpd_table;
 
     // Check if there is an adjustment table.
@@ -167,7 +177,6 @@ void initVtx(void)
     rtc6705PowerAmpOff();
     initRtc6705();
 }
-
 
 uint16_t bilinearInterpolation(uint16_t freq, uint8_t calDBmIndex)
 {
@@ -208,7 +217,7 @@ void setVtx_vpd(uint16_t freq, uint16_t vpd)
         vtx_state = VTX_STATE_INIT_RTC6705;
         renew = true;
     }
-    if (target_vpd_normal != vpd){
+    if (renew || target_vpd_normal != vpd){
         target_vpd_normal = vpd;
         update_vpd();
         renew = true;
@@ -358,12 +367,18 @@ void procVtx(void)
             break;
         case VTX_STATE_PLL_STABLE:
             if ( (now - next_state_timer) >= PLL_STABLE_TIME_MS ){
-                dac_voltage_range_t range = dacVoltageLimits();
-                vref = ((uint32_t)range.min_mv + range.max_mv) / 2U;
+                update_vpd();
+                if (!isThermallyDerated()) {
+                    dac_voltage_range_t range = dacVoltageLimits();
+                    vref = vtx_has_started
+                        ? ((uint32_t)range.min_mv + range.max_mv) / 2U
+                        : range.min_mv;
+                }
                 vpd_save_count = 0;
                 writeAutomaticVref();
                 if (target_vpd_normal != 0) {
                     rtc6705PowerAmpOn();
+                    vtx_has_started = true;
                 }
                 vtx_state = VTX_STATE_POWER_STABLE;
                 DEBUG_PRINTF("vtx_state:VTX_STATE_POWER_STABLE");
